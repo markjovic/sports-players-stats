@@ -1,39 +1,45 @@
 {
   "advisory": "ADVISORY ONLY. This file is a single path overwritten by EVERY fold run, including a 1-player one, so it is not a durable record. Do not build any repair, check or audit on it — reconstruct from the player data instead (spectatorIds[] is the source of truth). See claude_context.md trap T6.",
-  "generatedAt": "2026-11-28T01:36:55.129Z",
+  "generatedAt": "2026-11-29T01:06:43.061Z",
   "dryRun": false,
-  "filesScanned": 442965,
-  "folded": 2,
-  "promotes": 1,
-  "merges": 1,
-  "statsRefetchQueued": 1,
-  "refetchShards": [
-    "d7"
-  ],
+  "filesScanned": 443279,
+  "folded": 5,
+  "promotes": 5,
+  "merges": 0,
+  "statsRefetchQueued": 0,
+  "refetchShards": [],
   "stubWouldHaveWonUnderOldComparator": 0,
-  "apiWouldHaveWonUnderOldComparator": 1,
-  "keeperChangedTotal": 1,
-  "indexShardsTouched": 4,
-  "aliasEntriesScanned": 524245,
-  "aliasValuesRepointed": 0,
-  "aliasShardsTouched": 0,
+  "apiWouldHaveWonUnderOldComparator": 0,
+  "keeperChangedTotal": 0,
+  "indexShardsTouched": 10,
+  "aliasEntriesScanned": 524561,
+  "aliasValuesRepointed": 10,
+  "aliasShardsTouched": 10,
   "entries": [
     {
-      "apiId": "e011a8db-5c1f-4bf3-99f6-0a67cbef10bf",
+      "apiId": "f6fc1702-338b-4cef-814c-75abe473e672",
       "action": "promote",
-      "oldKey": "bdf0a534-e67e-4794-bbbf-2508684e409d"
+      "oldKey": "a061bf43-5ef2-4a5e-9c56-6f1e5aab3327"
     },
     {
-      "apiId": "d7d9a354-4adc-43a6-a14f-ea62f86d4dd8",
-      "action": "merge",
-      "oldKey": "f52cafa5-1234-4eb6-b83e-ae7be57818ea",
-      "keeper": "f52cafa5-1234-4eb6-b83e-ae7be57818ea",
-      "sourceRank": 3,
-      "targetRank": 3,
-      "sourceGames": 2,
-      "targetGames": 20,
-      "oldComparatorKeeper": "d7d9a354-4adc-43a6-a14f-ea62f86d4dd8",
-      "statsRefetchQueued": true
+      "apiId": "d74560f6-8faa-48e0-8a7e-ef26bb2d33fa",
+      "action": "promote",
+      "oldKey": "cfbef8c3-b40d-4f37-befb-1fdfe38e912d"
+    },
+    {
+      "apiId": "36e49614-287a-429e-812a-6c5de60102d0",
+      "action": "promote",
+      "oldKey": "d6d28145-92ea-4020-96fe-9745b965d154"
+    },
+    {
+      "apiId": "cb9b034a-074b-4d5b-882a-e568625b4d85",
+      "action": "promote",
+      "oldKey": "d8a8329c-0851-48a3-8acf-951c666e7aa3"
+    },
+    {
+      "apiId": "8c4134a7-abc6-420d-990b-6aa3077c9153",
+      "action": "promote",
+      "oldKey": "f0cedf0c-2bec-4cf1-bcf6-9c3dcbbe6bfe"
     }
   ]
 }
