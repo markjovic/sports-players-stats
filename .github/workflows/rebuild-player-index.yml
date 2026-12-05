@@ -2,6 +2,23 @@
 name: Rebuild player index (migration 3b-3)
 
 on:
+  # ⚠️ SCHEDULED SO THE INDEX CANNOT DRIFT SILENTLY (2026-12-05).
+  # players/indexes `history` is written by nightly-crawl.js ONLY inside
+  # `if (!hasReg)` — the branch where the nightly itself creates a registration.
+  # fetch-profile-stats.js writes registrations and never writes history, so the
+  # index fell behind every matrix run. On 2026-12-05 that left 5,482 of 6,735
+  # players (81.4%) missing from one season's leaderboard.
+  #
+  # build-leaderboards.js no longer depends on it (it reads the player files) and
+  # build-team-stats.js never did exclusively (it merges a registration pass), so
+  # this schedule is about keeping a PUBLISHED artifact truthful, not about
+  # unblocking a build. Measured 2026-12-05: 443,577 entries derived in 56s.
+  #
+  # 10:37 UTC = 21:37 AEDT, clear of every other cron: nightly-crawl 15:00 (~2h),
+  # discover-org-seasons 19:00, lock-quiet-seasons 20:30, discover-seasons-matrix
+  # 20:00 Sun, close-empty-seasons 21:30 Sun, weekly-indexes 02:00 Sun (~6h).
+  schedule:
+    - cron: '37 10 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -14,6 +31,15 @@ on:
 
 permissions:
   contents: write
+
+# ⚠️ A SCHEDULED RUN HAS NO `inputs`, so `github.event.inputs.mode` is null and
+# both steps below used to fall through to dry-run — a nightly green run that
+# wrote nothing. MODE resolves to apply on a schedule and to the chosen mode on a
+# dispatch. This is the STRING form of the ternary in an `env:` value, which is
+# its correct use; the same shape inside an `if:` is the T27 fault, because there
+# the result is evaluated and `true == 'true'` coerces to `1 == NaN`.
+env:
+  MODE: ${{ (github.event_name == 'schedule' && 'apply') || inputs.mode || 'dry-run' }}
 
 concurrency:
   group: data-write
@@ -29,8 +55,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Rebuild index
+        # Directive 13 / T27: the mode reaches bash through env, never
+        # interpolated into `run:`.
         run: |
-          if [ "${{ github.event.inputs.mode }}" = "apply" ]; then
+          set -euo pipefail
+          echo "mode: $MODE  (event: ${{ github.event_name }})"
+          if [ "$MODE" = "apply" ]; then
             node scripts/rebuild-player-index.js
           else
             node scripts/rebuild-player-index.js --dry-run
@@ -40,7 +70,7 @@ jobs:
       # pattern - 60 attempts, random 1-91s jitter, merge --abort cleanup,
       # merge -X ours.
       - name: Commit (push-with-retry)
-        if: ${{ github.event.inputs.mode == 'apply' }}
+        if: ${{ env.MODE == 'apply' }}
         run: |
           set -uo pipefail
           git config user.name "github-actions[bot]"
