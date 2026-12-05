@@ -642,6 +642,15 @@ button{cursor:pointer;border:none;background:none;color:inherit;font:inherit}
 /* Grand-total tiles at the head of the club Leaders pane. Uses the real
    tokens only — --bg2, --bg3 and --text1 are NOT defined in :root and silently
    do nothing wherever they appear (see the note at line ~676). */
+/* Panel progress + retry. Shares .clb-track/.clb-fill with the Club Leaders
+   bar on purpose — one visual language for "this is still filling". */
+.pbz{padding:8px 0}
+.pbz-hd{display:flex;align-items:baseline;gap:10px;font-size:0.8rem;color:var(--text3);margin-bottom:5px}
+.pbz-pct{margin-left:auto;font-size:0.72rem;color:var(--text3);font-variant-numeric:tabular-nums}
+.pbz.bad .pbz-hd{color:var(--loss)}
+.pbz-retry{margin-left:auto;background:none;border:1px solid var(--border);color:var(--text2);
+  font-size:0.72rem;cursor:pointer;padding:2px 8px;border-radius:4px;line-height:1.3;white-space:nowrap}
+.pbz-retry:hover{color:var(--accent);border-color:var(--accent)}
 .clb-tot{padding:10px 12px 0}
 .clb-tot-hd{font-size:0.68rem;color:var(--text2);text-transform:uppercase;
   letter-spacing:0.05em;margin-bottom:4px}
@@ -1046,7 +1055,7 @@ button{cursor:pointer;border:none;background:none;color:inherit;font:inherit}
     <div class="rail-hd">
       <div class="rail-logo">StatTrack<sup>BV</sup></div>
       <span class="help-dot" onclick="openHelp()" title="What the numbers mean">?</span>
-      <span class="rail-ver">v2.06</span>
+      <span class="rail-ver">v2.14</span>
     </div>
     <div class="stabs">
       <button class="stab on" data-tab="players">Players</button>
@@ -3086,10 +3095,19 @@ function extractGradeLevel(gn){
   return last;
 }
 
+/* ⚠️ COMPUTED, NOT A LOOKUP TABLE. The old table listed A–E plus ARES–DRES, so
+   every other real GEBC grade — AR, BR, CR (the short reserve spelling), F, G,
+   H, I, and combined grades like A/A2 and A/AR — fell through to 999 and sorted
+   to the BOTTOM of its age band. A U13 panel rendered as B, C, D, E, A/A2, AR.
+   Rank = letter * 1000 + number * 10 + 50 for a reserve, so within a letter the
+   order is A, A1, A2, A3, AR/ARES — the old table's order, extended to Z.
+   A combined grade ranks on its FIRST component (A/A2 sits with A); the caller's
+   alphabetical tiebreak then separates it from plain A. */
 function gradeRank(lv){
-  return({'A':10,'A1':11,'A2':12,'A3':13,'B':20,'B1':21,'B2':22,'B3':23,
-          'C':30,'C1':31,'C2':32,'D':40,'D1':41,'D2':42,'E':50,'E1':51,
-          'ARES':15,'BRES':25,'CRES':35,'DRES':45})[( lv||'').toUpperCase()]??999;
+  const first=String(lv||'').toUpperCase().split('/')[0].replace(/\s+/g,'');
+  const m=/^([A-Z])(\d{0,2})(RES|R)?$/.exec(first);
+  if(!m) return 99999;
+  return (m[1].charCodeAt(0)-65)*1000 + (m[2]?+m[2]*10:0) + (m[3]?50:0);
 }
 
 function ageNum(a){return parseInt((a||'').replace(/\D/g,''))||999;}
@@ -4364,8 +4382,51 @@ async function carRowsReady(uuid,onProg){
   }
   return st.rows||[];
 }
-function panelBusy(host,msg){
-  if(host)host.innerHTML=`<div style="font-size:0.8rem;color:var(--text3);padding:8px 0">${esc(msg)}</div>`;
+/* ── PANEL PROGRESS (v2.08) ────────────────────────────────────────────────
+   One treatment for every panel that loads in steps. Until v2.08 this printed a
+   bare line — "Checking team-mate ids… 84 of 115" — which tells you how far along
+   it is only if you stop and read it, and nothing at a glance.
+
+   ⚠ A BAR IS DRAWN ONLY WHERE THERE IS A REAL DENOMINATOR. An indeterminate bar
+   that animates on a loop says nothing and makes a STUCK panel look busy, which
+   is worse than no bar. With no `total`, this stays a line of text.
+
+   ⚠ THE BAR DOES NOT VANISH AT 100%, for the same reason the Club Leaders one
+   does not: while it is filling, everything the panel shows is provisional, and
+   removing the bar on completion would delete the only thing that says which you
+   are looking at.
+
+   ⚠ `retry` IS A FUNCTION, NEVER A STRING OF JS. An onclick built by splicing a
+   uuid into source text is one apostrophe away from a broken handler, and the
+   ids here come from PlayHQ. The function is held in a map and the attribute
+   carries only a generated key.
+
+   opts: { done, total, bad, retry } — all optional. */
+const PANEL_RETRY = new Map();
+let panelRetrySeq = 0;
+function panelRetryRun(id){
+  const f = PANEL_RETRY.get(id);
+  // Single-shot. The handler re-renders the panel, which registers a fresh id if
+  // it fails again; keeping the old one would leak a closure per failed load.
+  PANEL_RETRY.delete(id);
+  if(f) f();
+}
+function panelBusy(host,msg,opts){
+  if(!host) return;
+  opts = opts || {};
+  const total = Number(opts.total) || 0;
+  const done  = total ? Math.max(0, Math.min(Number(opts.done) || 0, total)) : 0;
+  const pct   = total ? Math.round(done / total * 100) : null;
+  let retry = '';
+  if(typeof opts.retry === 'function'){
+    const id = 'pr' + (++panelRetrySeq);
+    PANEL_RETRY.set(id, opts.retry);
+    retry = `<button class="pbz-retry" onclick="panelRetryRun('${id}')" title="Try this again">\u21bb Retry</button>`;
+  }
+  host.innerHTML = `<div class="pbz${opts.bad ? ' bad' : ''}">
+      <div class="pbz-hd"><span>${esc(msg)}</span>${pct===null?'':`<span class="pbz-pct">${pct}%</span>`}${retry}</div>
+      ${pct===null?'':`<div class="clb-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="clb-fill" style="width:${pct}%"></div></div>`}
+    </div>`;
 }
 
 /* ── CAREER HIGHS ──────────────────────────────────────────────────────────
@@ -4495,7 +4556,7 @@ async function buildSplits(uuid,btn){
   panelBusy(host,'Reading game lines…');
   const rows=await carRowsReady(uuid)||[];
   if(btn)btn.disabled=false;
-  if(!rows.length){panelBusy(host,'No game lines could be read for this player.');return;}
+  if(!rows.length){panelBusy(host,'No game lines could be read for this player.',{bad:true,retry:()=>buildSplits(uuid,btn)});return;}
   const ven=new Map(), day=new Map();
   let noVen=0,noTime=0;
   const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -4541,18 +4602,18 @@ async function buildSplits(uuid,btn){
 async function buildMates(uuid,btn){
   const host=el('mates-'+uuid); if(!host)return;
   const p=carSt(uuid).p||S.players[uuid];
-  if(!p){panelBusy(host,'This profile is not loaded.');return;}
+  if(!p){panelBusy(host,'This profile is not loaded.',{bad:true,retry:()=>buildMates(uuid,btn)});return;}
   if(btn)btn.disabled=true;
   const sids=[...new Set((p.seasons||[]).map(s=>s.sid).filter(Boolean))];
   panelBusy(host,'Reading team sheets\u2026');
-  await loadSeasonGames(sids,(d,t)=>{if(t)panelBusy(host,`Reading season game files\u2026 ${d} of ${t}`);});
+  await loadSeasonGames(sids,(d,t)=>{if(t)panelBusy(host,'Reading season game files\u2026',{done:d,total:t});});
   let done=0;
   for(let i=0;i<sids.length;i+=6){
     await Promise.all(sids.slice(i,i+6).map(async sid=>{
       if(!S.teamStats[sid])S.teamStats[sid]=await sgj('team-stats/bv',sid)||{};
       done++;
     }));
-    panelBusy(host,`Reading team sheets\u2026 ${done} of ${sids.length}`);
+    panelBusy(host,'Reading team sheets\u2026',{done,total:sids.length});
   }
   // Periods, not seasons: two registrations inside one season period are one
   // column on the strip, exactly as the career cards group them. Ordered oldest
@@ -4568,6 +4629,8 @@ async function buildMates(uuid,btn){
   for(const s of (p.seasons||[]))for(const r of (s.regs||[]))if(r.tid&&r.tn)tnOf[r.tid]=r.tn;
   const mineGames=new Set(Array.isArray(p.games)?p.games:[]);
   const tally=new Map();
+  const matesBySid=new Map();   // sid -> that season's mates map, kept for the repair pass below
+  const mineBySid={};           // sid -> how many of THIS player's games that season file holds
   let rosters=0;
   for(const sid of sids){
     const ts=S.teamStats[sid]||{};
@@ -4586,28 +4649,91 @@ async function buildMates(uuid,btn){
       }
     }
     if(!mates.size)continue;
+    matesBySid.set(sid,mates);
     const per=pOf[sid];
     for(const[k,m]of mates){
-      if(!tally.has(k))tally.set(k,{id:m.id,name:m.name,g:0,per:new Set(),tn:{}});
+      if(!tally.has(k))tally.set(k,{key:k,id:m.id,name:m.name,g:0,per:new Set(),tn:{},sg:{}});
       const o=tally.get(k);
       if(!o.name&&m.name)o.name=m.name;
+      if(!(sid in o.sg))o.sg[sid]=0;   // on the sheet this season; 0 until a game says otherwise
       if(per!=null){o.per.add(per); if(m.tn)o.tn[per]=m.tn;}
     }
     const gf=(S.games[sid]&&S.games[sid].games)||{};
     for(const gid of mineGames){
       const g=gf[gid]; if(!g||!Array.isArray(g.p))continue;
+      mineBySid[sid]=(mineBySid[sid]||0)+1;
       for(const e of g.p){
         const pid=typeof e==='string'?e:(e&&e.id);
         if(!pid)continue;
         const k=t13(pid);
         const o=tally.get(k);
-        if(o&&mates.has(k))o.g++;
+        if(o&&mates.has(k)){o.g++; o.sg[sid]=(o.sg[sid]||0)+1;}
+      }
+    }
+  }
+  /* ── TEAM-MATE ID REPAIR (v2.07) ─────────────────────────
+     ⚠️ TWO ID NAMESPACES, AND THIS PANEL READ ONLY ONE.
+     A team sheet is keyed by the api id: build-team-stats.js writes the roster
+     key as truncateUuid() of the full player uuid. g.p[] carries the SPECTATOR
+     id: nightly-crawl.js phase 3 writes truncateUuid(p.profileID) straight off
+     the spectator box score. For most players those two strings are identical
+     and the direct match above is correct. For a player whose ids diverged they
+     never match, so the strip lit every season while the count read 0 — and
+     nothing on screen said a count had been impossible.
+     Oscar Gleadow (api 3acb17d9-a166, spectator 78c18dca-5923) read 2 games
+     alongside Toby Jovic where the true figure is 43, the missing 41 sitting in
+     three seasons whose box scores carry only his spectator id (2026-11-28).
+     The repair asks what the rest of the app already asks: match against the
+     player's own spectatorIds, the same field gameIdMatchesPlayer() uses. It
+     runs ONLY for a team-mate who shared a sheet in a season and was credited
+     nothing in that season - a handful per career - so it is not the
+     per-opposing-player resolve walk that made the opponents view take a
+     minute. A team-mate whose file will not load is counted and said out loud
+     in the header, never left silently at 0. */
+  const suspect=[...tally.values()].filter(o=>Object.keys(o.sg).some(sid=>o.sg[sid]<(mineBySid[sid]||0)));
+  let repaired=0, unchecked=0;
+  if(suspect.length){
+    panelBusy(host,`Checking ${suspect.length} team-mate id${suspect.length===1?'':'s'}\u2026`);
+    const alt=new Map();   // alternate id (trunc13) -> the tally entry it belongs to
+    for(let i=0;i<suspect.length;i+=6){
+      await Promise.all(suspect.slice(i,i+6).map(async o=>{
+        const full=await resolveToFullUuid(o.key);
+        if(!full){unchecked++;return;}
+        let rec=S.players[full];
+        if(!rec){rec=await gj(BASE+'/players/'+full.slice(0,2)+'/'+full+'.json'); if(rec)S.players[full]=rec;}
+        if(!rec){unchecked++;return;}
+        if(!o.name&&rec.name)o.name=rec.name;
+        for(const sp of (rec.spectatorIds||[])){
+          const k=t13(sp);
+          // never let an alternate id shadow a key that is itself a team-mate
+          if(k&&k!==o.key&&!tally.has(k)&&!alt.has(k))alt.set(k,o);
+        }
+      }));
+      panelBusy(host,'Checking team-mate ids\u2026',{done:Math.min(i+6,suspect.length),total:suspect.length});
+    }
+    if(alt.size){
+      for(const sid of sids){
+        const mates=matesBySid.get(sid); if(!mates)continue;
+        const gf=(S.games[sid]&&S.games[sid].games)||{};
+        for(const gid of mineGames){
+          const g=gf[gid]; if(!g||!Array.isArray(g.p))continue;
+          const ids=new Set();
+          for(const e of g.p){const pid=typeof e==='string'?e:(e&&e.id); if(pid)ids.add(t13(pid));}
+          const seen=new Set();
+          for(const k of ids){
+            const o=alt.get(k); if(!o)continue;
+            if(!mates.has(o.key))continue;   // not on the sheet together that season
+            if(ids.has(o.key))continue;      // this game already counted under the api id
+            if(seen.has(o.key))continue;     // two alternate ids, one game
+            seen.add(o.key); o.g++; o.sg[sid]=(o.sg[sid]||0)+1; repaired++;
+          }
+        }
       }
     }
   }
   if(btn)btn.disabled=false;
   if(!rosters){
-    panelBusy(host,'No team sheets could be read for this player\u2019s seasons.');
+    panelBusy(host,'No team sheets could be read for this player\u2019s seasons.',{bad:true,retry:()=>buildMates(uuid,btn)});
     return;
   }
   // No top-N. The first cut kept 24, which on a 400-game career silently threw
@@ -4640,7 +4766,9 @@ async function buildMates(uuid,btn){
   const PER_ROW=5, ROWS=3, SHOWN=PER_ROW*ROWS;
   const first=core.slice(0,SHOWN), more=core.slice(SHOWN);
   host.innerHTML=`<div class="mt-hd">${list.length} team-mate${list.length===1?'':'s'} \u00b7 ${rosters} team sheet${rosters===1?'':'s'} \u00b7 ${periods.length} season${periods.length===1?'':'s'}${
-    noShared?` \u00b7 ${noShared} more on a squad list with no game recorded alongside`:''}</div>
+    noShared?` \u00b7 ${noShared} more on a squad list with no game recorded alongside`:''}${
+    repaired?` \u00b7 ${repaired} game${repaired===1?'':'s'} matched through a second PlayHQ id`:''}${
+    unchecked?` \u00b7 ${unchecked} team-mate${unchecked===1?'':'s'} could not be checked for a second id`:''}</div>
     ${core.length?`<div class="mt-key"><span class="mt-ke">${esc(periods[0]||'')}</span>
       <span class="mt-kt">${core.length} played more than one season with this player \u00b7 one cell per season, oldest to newest, filled where they shared a team</span>
       <span class="mt-ke">${esc(periods[periods.length-1]||'')}</span></div>
@@ -4757,7 +4885,7 @@ function renderPlayer(p){
      row and the recorded-appearances line stay ABOVE the bar: they identify the
      player, and a tab that could hide who you are looking at is not a tab. */
   const pt=(id,label,on)=>`<button class="vtab${on?' on':''}" onclick="switchPTab(this,'pp${id}-${esc(uuid)}','${esc(uuid)}','${id}')">${label}</button>`;
-  h+=`<div class="vtabs">${pt('S','Season',1)}${pt('L','Games')}${pt('O','Opponents')}${pt('R','Clubs')}</div>`;
+  h+=`<div class="vtabs">${pt('S','Season',1)}${pt('L','Games')}${pt('O','Players')}${pt('R','Clubs')}</div>`;
   h+=`<div class="tpane on" id="ppS-${esc(uuid)}">`;
   h+=`<div class="pmove-wrap" id="pmove-${esc(uuid)}"></div>`;
   h+='<div class="slist"><div class="sec-lbl">Season history</div>';
@@ -4904,6 +5032,15 @@ function renderPlayer(p){
   h+=renderGradeSnapshot(p.seasons||[]);
   h+='</div>';
   ve.innerHTML=h;
+  /* ⚠️ 2026-11-28 — THE PANES ARE REBUILT HERE, SO THEIR LOADED FLAGS MUST GO WITH
+     THEM. PTAB_DONE is module-level and was never cleared, so the SECOND visit to
+     any player — leave, come back — left Games and Players stuck on the static
+     "Reading team sheets…" placeholder for ever: pTabLoad saw the key, returned at
+     once, and nothing ever wrote over the markup this line had just recreated.
+     Keyed uuid|which, so it bit the player you came BACK to, which is why it read
+     as "the original player page never loads". Cleared by prefix rather than by
+     naming 'L' and 'O', so a fifth pane added later cannot reintroduce it. */
+  Object.keys(PTAB_DONE).forEach(k=>{if(k.indexOf(uuid+'|')===0)delete PTAB_DONE[k];});
   // Store groups on element for toggleGames
   ve._groups=groups;
   if(cs.finalsStats)hydrateFinals(uuid,cs.finalsStats);
@@ -5872,7 +6009,19 @@ function tcRounds(key,fixtures){
    One season game file, then g.p[] against the roster. A filled cell is a name
    on that game's sheet; an outlined one is a game the squad played without
    them. Rows a player could not have been part of are not distinguished from
-   ones they missed, because the data does not say which. */
+   ones they missed, because the data does not say which.
+
+   ⚠️ 2026-11-28 — A SHEET ID IS NOT A ROSTER UUID, AND THIS WAS THE ONE PLACE
+   THAT ASSUMED IT WAS. This compared t13(sheet id) against t13(roster uuid) and
+   nothing else, so a player whose sheets carry a DIVERGED spectator id scored a
+   near-empty row. Ned Thompson in 2ea45b5f read 1/20 beside a GP column of 19:
+   his file carries spectatorIds ['7a5dd0ff-f419','cbd889ea-615c'] and 18 of the
+   20 sheets name the second one. The alias file resolves it and games[] already
+   folds it — only this grid did not, which made a correct 19 GP look like a lie.
+   matchP/playerIdSet is the app's answer to this and is used at thirty-odd other
+   call sites; nothing here needed inventing. It needs the player's FILE loaded,
+   so the roster files are awaited first — the same S.players cache tcHydrate
+   fills for the career rows, so this adds no request, it only waits for one. */
 async function tcAvail(key,tid,sid,btn){
   const host=el('tc-avail-'+key); if(!host)return;
   const box=host.querySelector('.av-body')||host;
@@ -5885,16 +6034,16 @@ async function tcAvail(key,tid,sid,btn){
   if(btn)btn.disabled=false;
   if(!fx.length){box.innerHTML='<div class="av-msg">The season game file holds none of this team\u2019s played fixtures.</div>';return;}
   const roster=st.roster||[];
+  box.innerHTML='<div class="av-msg">Reading the team sheets\u2026</div>';
+  await Promise.all(roster.map(r=>playerFile(r.uuid)));
   const present=fx.map(f=>{
     const g=gf[f.gameId];
-    const ids=new Set((Array.isArray(g.p)?g.p:[]).map(e=>t13(typeof e==='string'?e:(e&&e.id))).filter(Boolean));
-    return ids;
+    return (Array.isArray(g.p)?g.p:[]).map(e=>typeof e==='string'?e:(e&&e.id)).filter(Boolean);
   });
-  const any=present.some(s=>s.size);
+  const any=present.some(a=>a.length);
   if(!any){box.innerHTML='<div class="av-msg">These game records carry no team sheet, so who played cannot be read from them.</div>';return;}
   const rows=roster.map(r=>{
-    const k=t13(r.uuid);
-    const cells=present.map(s=>s.has(k));
+    const cells=present.map(a=>a.some(id=>matchP(id,r.uuid)));
     return{name:r.name,uuid:r.uuid,cells,n:cells.filter(Boolean).length};
   }).sort((a,b)=>b.n-a.n);
   box.innerHTML=`<div class="av-hd">${rows.length} player${rows.length===1?'':'s'} \u00b7 ${fx.length} game${fx.length===1?'':'s'}</div>
@@ -5960,7 +6109,28 @@ async function tcGameLines(key,tid,sid){
   st.zeroDone=1;
   const fx=(st.fixtures||[]).filter(f=>f.result&&f.gameId);
   if(!fx.length)return;
-  const byKey=new Map((st.roster||[]).map(r=>[t13(r.uuid),r]));
+  /* ⚠️ 2026-11-28 — SAME FAULT AS tcAvail, AND QUIETER. A box line's profileID
+     is the SPECTATOR id; a roster key is the api one. byKey compared the two
+     raw, so a diverged player's lines were discarded as "not on this roster",
+     seen never held them, and sea.zero was never written — a BLANK, not a
+     wrong number. Ned Thompson (2ea45b5f) matched NOTHING: his only api-id
+     sheet is round 13, a dg-captured game with no box score to match in, so
+     the fix moves him from no figure to a correct 0. A player with SOME api-id
+     sheets is the worse case — a real-looking figure over part of their games.
+     matchP, and the roster files awaited for it, exactly as tcAvail now does.
+
+     ⚠️ A dg GAME HAVING NO BOX SCORE IS EXPECTED, NOT A GAP, and must not be
+     reported as incomplete coverage. REPO_MANIFEST §370: spc:1 captured from
+     the live-scoring service, spcm:N that service could not serve it, dg:1
+     captured from the canonical record. discover-game-backfill picks up what
+     spectator never had, and THAT path yields full uuids while spectator
+     yields spectator ids — the origin of the two namespaces this function now
+     spans. 2ea45b5f round 13 is spcm:1 dg:1, a 2-2 'FINAL' (an abandoned game,
+     not a basketball score): no stats for anyone, so excluding it is the
+     correct count. Do not 'fix' that by counting it as scoreless. */
+  const roster=st.roster||[];
+  if(!roster.length)return;
+  await Promise.all(roster.map(r=>playerFile(r.uuid)));
   const zero=new Map(), seen=new Map();
   const queue=fx.slice();
   let read=0;
@@ -5971,17 +6141,19 @@ async function tcGameLines(key,tid,sid){
       if(!bs)continue;
       read++;
       for(const line of [...(bs.h||[]),...(bs.a||[])]){
-        const k=t13(line&&line.profileID);
-        if(!k||!byKey.has(k))continue;                 // other team, or not on this roster
-        seen.set(k,(seen.get(k)||0)+1);
-        if(!(line.pts||0))zero.set(k,(zero.get(k)||0)+1);
+        const pid=line&&line.profileID;
+        if(!pid)continue;
+        const rr=roster.find(x=>matchP(pid,x.uuid));
+        if(!rr)continue;                               // other team, or not on this roster
+        seen.set(rr.uuid,(seen.get(rr.uuid)||0)+1);
+        if(!(line.pts||0))zero.set(rr.uuid,(zero.get(rr.uuid)||0)+1);
       }
     }
   }));
   if(!read||!seen.size)return;                          // nothing read: offer nothing
-  for(const[k,r]of byKey){
-    if(!seen.has(k))continue;                           // never appeared in a box score
-    r.sea.zero=zero.get(k)||0;
+  for(const r of roster){
+    if(!seen.has(r.uuid))continue;                      // never appeared in a box score
+    r.sea.zero=zero.get(r.uuid)||0;
   }
   if(el('tc-'+key))tcDraw(key);
 }
@@ -8099,6 +8271,65 @@ function statValueForPlayer(m,stat){
 // Replaces denormSeason(data) — season files now ship ONLY the raw players map
 // (no pre-sorted per-category arrays). Computes the display-ready entry list
 // for exactly ONE stat, on demand, from that raw map.
+/* ── PER-PLAYER MERGE (v2.14) ──────────────────────────────────────────────
+   ⚠ A SEASON FILE IS KEYED `uuid|tid` — ONE ROW PER TEAM, NOT PER PLAYER.
+   Before v2.14 the Top board ranked those rows directly, so a player on three
+   teams was three separate entries and never appeared as his own season total.
+   Measured on a real card: a U13 playing for Kilsyth and two MEBA teams reads
+   25 GP / 237 PTS, and the board held him as 8, 8 and 9 games — 85, 71 and 81
+   points. He could not reach the top of a GP board whose ceiling was 18,
+   because 18 was the most games any player had with a SINGLE team.
+
+   That is also why the board looked filtered to one association: juniors are
+   exactly the players who split across teams (play-ups, regrades, a second
+   club), so every extra team pushed them down, while an Open Men player on one
+   team all summer kept all his games in one row.
+
+   ⚠ DIFFERENT TIDS SUM; A SHARED TID DOES NOT. Registrations sharing a tid are
+   a regrade carrying the same season-cumulative block (T20), and
+   build-leaderboards.js already collapses those when it writes the `uuid|tid`
+   key — so every row here is a genuinely different team and summing is correct.
+   See claude/club-player-movement.md §12.
+
+   ⚠ RATES ARE RECOMPUTED, NEVER SUMMED. threePtPG, foulsPG, foulOutsPG and ppg
+   are per-team-season figures; adding them is arithmetic nonsense. They are
+   derived again from the merged totals, and Win% from the merged W/L/D.
+
+   ⚠ MERGE AFTER FILTERING, NEVER BEFORE. Filtering to one association and then
+   summing would report a player's whole-season total under that association's
+   name, including games he played elsewhere. renderLB filters first. */
+function mergeEntriesByPlayer(entries){
+  const by=new Map();
+  for(const e of entries){
+    let a=by.get(e.uuid);
+    if(!a){
+      a={uuid:e.uuid,name:e.name,club:e.club,team:e.team,org:e.org,comp:e.comp,
+         grade:e.grade,age:e.age,gender:e.gender,
+         gp:0,pts:0,threePt:0,fouls:0,foulOuts:0,finals:0,gfApps:0,gfWins:0,
+         wins:0,losses:0,draws:0,teams:0,_best:-1};
+      by.set(e.uuid,a);
+    }
+    const gp=e.gp||0;
+    a.gp+=gp; a.pts+=e.pts||0; a.threePt+=e.threePt||0; a.fouls+=e.fouls||0;
+    a.foulOuts+=e.foulOuts||0; a.finals+=e.finals||0; a.gfApps+=e.gfApps||0;
+    a.gfWins+=e.gfWins||0; a.wins+=e.wins||0; a.losses+=e.losses||0; a.draws+=e.draws||0;
+    a.teams++;
+    // Identity fields come from the team the player played MOST for — an
+    // arbitrary pick would make the same player's subtitle change between runs.
+    if(gp>a._best){
+      a._best=gp;
+      a.name=e.name||a.name; a.club=e.club||a.club; a.team=e.team||a.team;
+      a.org=e.org||a.org; a.comp=e.comp||a.comp; a.grade=e.grade||a.grade;
+      a.age=e.age||a.age; a.gender=e.gender||a.gender;
+    }
+  }
+  for(const a of by.values()){
+    a.threePtPG  = a.gp ? Math.round(a.threePt /a.gp*100)/100 : 0;
+    a.foulsPG    = a.gp ? Math.round(a.fouls   /a.gp*100)/100 : 0;
+    a.foulOutsPG = a.gp ? Math.round(a.foulOuts/a.gp*1000)/1000 : 0;
+  }
+  return [...by.values()];
+}
 function seasonEntriesForStat(playersMap,stat){
   const out=[];
   for(const[id,m]of Object.entries(playersMap||{})){
@@ -8110,11 +8341,17 @@ function seasonEntriesForStat(playersMap,stat){
     // EMPTY — silently, because `data` still had one key so the 'no data' branch
     // never fired. all-time was unaffected: it does not pass through this function.
     if(!uuid||!/^[0-9a-f]{8}-[0-9a-f-]{0,27}$/i.test(uuid))continue;
+    /* ⚠ THE INCLUSION RULE NO LONGER RUNS HERE (v2.14). It runs after the
+       per-player merge in renderLB, because a player can hold 0 finals on one
+       team and 2 on another: dropping the 0 row here would also drop that
+       team's games from the merged GP shown beside the ranking. Raw counting
+       stats are carried for the same reason — the merge sums them. */
     const v=statValueForPlayer(m,stat);
-    if(v===null)continue;
     out.push({uuid,name:m.n||null,club:m.club||null,team:m.team||'',
            org:m.org||'',comp:m.comp||'',grade:m.grade||'',
            age:m.age||'',gender:m.gender||'',
+           pts:m.pts||0,threePt:m.threePt||0,fouls:m.fouls||0,
+           wins:m.wins||0,losses:m.losses||0,draws:m.draws||0,
            // For winPct/lossPct the minimum-games filter (and the displayed GP)
            // must be the DECIDED games the percentage was computed from, not
            // PlayHQ's appearance count. Every other stat keeps career gp.
@@ -8229,20 +8466,62 @@ function renderLB(allEntries,data){
     const grade=gradeSel?.value;
     if(grade)entries=entries.filter(e=>e.grade===grade);
   }
+  /* ⚠ MERGE HERE — after every filter, before the ranking. All-time entries are
+     already per-player (career totals), so only the season scope is merged. */
+  let merged = entries.length;
+  if(scope!=='all'){
+    entries=mergeEntriesByPlayer(entries);
+    merged = entries.length;
+    // The per-category inclusion rule, applied to the MERGED totals.
+    const kept=[];
+    for(const a of entries){
+      const v=statValueForPlayer(a,S.lbStat);
+      if(v===null)continue;
+      a.v=v;
+      // winPct/lossPct rank on DECIDED games, so the GP shown beside them must
+      // be those games too, not the appearance count.
+      if(S.lbStat==='winPct'||S.lbStat==='lossPct')a.gp=(a.wins||0)+(a.losses||0)+(a.draws||0);
+      kept.push(a);
+    }
+    entries=kept;
+  }
   // Min GP filter — applies to all per-game rate stats
   if(['ppg','threePtPG','foulsPG','foulOutsPG','finalsPerSeason','winPct','lossPct'].includes(S.lbStat)){
     const minGP=parseInt(el('lb-mingp')?.value||'10');
     entries=entries.filter(e=>(e.gp||0)>=minGP);
   }
-  // Sort by v descending (data already sorted but re-sort after filter) (data already sorted but re-sort after filter)
-  entries.sort((a,b)=>b.v-a.v);
+  /* ⚠ THE TIE-BREAK IS NOT DECORATION. GP, Wins, Losses, Draws, Finals, GF Apps,
+     GF Wins and Win% are small integers over tens of thousands of players, so
+     thousands tie on the top value. `sort` is stable, so with no tie-break the
+     order among equals was the order the season files happened to load — which
+     is their order in sports-index.json. The top 200 was therefore a SAMPLE of
+     the leaders taken in file order, and it filled with one association's
+     seasons one after another. Points was unaffected and looked fine, which is
+     why this survived.
+     v, then games, then points, then name, then uuid: deterministic, and every
+     step means something. */
+  entries.sort((a,b)=>
+    (b.v-a.v)
+    || ((b.gp||0)-(a.gp||0))
+    || ((b.pts||0)-(a.pts||0))
+    || String(a.name||'').localeCompare(String(b.name||''))
+    || String(a.uuid).localeCompare(String(b.uuid)));
   const ve=el('lb-results');
   const statLbl={'pts':'PTS','ppg':'PPG','gp':'GP','threePt':'3PT','threePtPG':'3PT/G','fouls':'F','foulsPG':'F/G','foulOuts':'Foul-outs','foulOutsPG':'FO/G','finals':'Finals','gfApps':'GF Apps','gfWins':'GF Wins','finalsPerSeason':'Finals/Ssn','maxGamePTS':'Best Game PTS','maxGameThreePt':'Best Game 3PT','wins':'Wins','losses':'Losses','draws':'Draws','winPct':'Win%'}[S.lbStat]||S.lbStat;
   const scopeName=scope==='all'?'All-time':el('lb-season')?.querySelector(`option[value="${scope}"]`)?.textContent||scope;
   if(!entries.length){(el('lb-results')||el('view-leaders')).innerHTML=`<div class="empty">No entries match the current filters.</div>`;return;}
-  ve.innerHTML=`<div style="padding:8px 14px;font-size:0.75rem;color:var(--text2)">${esc(statLbl)} — ${entries.length} player${entries.length!==1?'s':''}</div>`+
+  /* ⚠ 200 OF N, STATED. The board renders a slice and used to say only how many
+     players matched, which reads as "these are the leaders" when it is the first
+     200 of them. With ties this large, saying so is the difference between a
+     ranking and a sample. */
+  const shownN=Math.min(200,entries.length);
+  const truncNote=entries.length>shownN?` · showing top ${shownN}`:'';
+  ve.innerHTML=`<div style="padding:8px 14px;font-size:0.75rem;color:var(--text2)">${esc(statLbl)} — ${entries.length.toLocaleString()} player${entries.length!==1?'s':''}${truncNote}</div>`+
     entries.slice(0,200).map((e,i)=>{
-      const sub=[e.club,e.grade].filter(Boolean).join(' \u00b7 ');
+      // A merged total that spans teams says so — otherwise one grade label sits
+      // beside a figure that came from three different teams.
+      const teamNote=(e.teams>1)?`${e.teams} teams`:'';
+      const sub=[e.club,e.grade,teamNote].filter(Boolean).join(' \u00b7 ');
       const gpInfo=e.gp?`<div class="lb-gp">${e.gp} GP</div>`:'';
       const dispVal=S.lbStat==='winPct'?e.v+'%':typeof e.v==='number'?e.v.toLocaleString('en-AU',{maximumFractionDigits:1}):e.v;
       return`<div class="lb-row" data-uuid="${esc(e.uuid)}">
@@ -8353,12 +8632,37 @@ async function buildOppStats(uuid, btn) {
   }
   if(container)container.innerHTML='<div style="font-size:0.8rem;color:var(--text3);padding:8px 0">Matching opponents\u2026</div>';
 
-  // For each game the player was in, tally opponents and results
-  // g.p[] entries have {id} (UUID string); hp/ap entries have {profileID}
+  /* ── OPPONENT MATCHING (v2.07) ───────────────────────────────────────────
+     ⚠️ TWO FAULTS, BOTH OF THEM SILENT.
+     (1) The fallback used to be resolveCachedUuid(), which reads the shard maps
+         ALREADY in memory and never fetches. So whether a diverged opponent was
+         counted depended on which shard maps something else had happened to
+         load — the same player, the same page, a different answer depending on
+         the click path that got you there. v2.07's team-mate repair made that
+         worse, because it populates those maps as a side effect.
+     (2) skippedIds was incremented in two places and read in none, so every
+         dropped opponent was invisible; and the g.p[] branch dropped an id that
+         DID resolve but landed on neither sheet without even counting it.
+     The walk is now collect → resolve once → tally. The ids that miss the team
+     sheets are deduplicated into a Set first, so this resolves the handful of
+     distinct diverged ids in a career rather than calling the resolver once per
+     opposing player per game, which is what made the old version take a minute.
+     Both counters now reach the footer. A diverged TEAM-MATE is also caught
+     here: the old g.p[] branch tested team-mates with an api-keyed roster test
+     against a spectator id, so Oscar Gleadow was not recognised as Toby Jovic's
+     team-mate in this walk at all. */
   const oppRecord = {}; // oppUuid → {w, l, d}
-  let skippedIds = 0;     // game-side ids no loaded index could place
+  let skippedIds = 0;       // game-side ids no index or alias could place
+  let droppedOffSheet = 0;  // ids that resolved to a player on neither team sheet
+  let foldedIds = 0;        // appearances placed only by folding a second id
   const oppNames = {};    // uuid -> name, straight off the opposing team sheet
   const playerGames = new Set(player.games || []);
+
+  // PASS 1 — walk every game once, decide the sides once, and set aside the ids
+  // the team sheets could not place. Side determination lives here and nowhere
+  // else, so there is no second copy of it to drift.
+  const pending = [];
+  const unplaced = new Set();
 
   for (const sid of sids) {
     const gamesInSid = S.games[sid]?.games || {};
@@ -8383,19 +8687,19 @@ async function buildOppStats(uuid, btn) {
       const td = S.teamStats[sid] || {};
       const oppRosterKeys = Object.keys(td[otherTid]?.roster || {});
       const myRosterKeys  = Object.keys(td[myTid]?.roster    || {});
-      const oppRosterSet  = new Set(oppRosterKeys);
       const oppSide = isHome ? (g.ap || []) : (g.hp || []);
 
-      // Collect opponents as CANONICAL full uuids. Game-side ids are mostly
-      // trunc13 (of the player's own uuid) and won't equal the full-uuid roster
-      // keys, so match on the 13-char prefix; fall back to the alias index for
-      // diverged spectator ids not present in the roster.
-      let oppUuids = [];
+      // Game-side ids are trunc13 and the roster keys are trunc13 of the API
+      // uuid, so the cheap test is a prefix match against the sheet. Anything
+      // that misses is deferred, never guessed at and never dropped here.
+      const rec = { sid, gid, g, res, otherTid, oppKeys: oppRosterKeys, myKeys: myRosterKeys, uuids: [], miss: [] };
       if (oppSide.length) {
         for (const bp of oppSide) {
-          const k2=t13(bp.profileID);
-          const hit=oppRosterKeys.find(uu=>t13(uu)===k2) || resolveCachedUuid(bp.profileID);
-          if (hit) oppUuids.push(hit); else skippedIds++;
+          if (!bp.profileID) continue;
+          const k2 = t13(bp.profileID);
+          const hit = oppRosterKeys.find(uu => t13(uu) === k2);
+          if (hit) rec.uuids.push(hit);
+          else { rec.miss.push({ pid: bp.profileID, box: true }); unplaced.add(String(bp.profileID)); }
         }
       } else if (g.p?.length) {
         for (const entry of g.p) {
@@ -8404,32 +8708,68 @@ async function buildOppStats(uuid, btn) {
           const k = t13(pid);
           if (myRosterKeys.some(uu => t13(uu) === k)) continue;   // teammate
           const oppKey = oppRosterKeys.find(uu => t13(uu) === k);
-          if (oppKey) { oppUuids.push(oppKey); continue; }
-          const r = resolveCachedUuid(pid);           // cached maps only; see resolveCachedUuid
-          if (r && oppRosterSet.has(r)) oppUuids.push(r);
-          else if (!r) skippedIds++;
+          if (oppKey) { rec.uuids.push(oppKey); continue; }
+          rec.miss.push({ pid, box: false }); unplaced.add(String(pid));
         }
       } else {
         continue;
       }
+      pending.push(rec);
+    }
+  }
 
-      const oppRosterBlock = (S.teamStats[sid]||{})[otherTid]?.roster || {};
-      for (const oppUuid of oppUuids) {
-        if (!oppUuid || oppUuid === uuid) continue;
-        // The name is in the roster block this loop already read. Fetching a
-        // player file per opponent for it cost one request each, and every miss
-        // then pulled that shard's whole index and alias file — a 220 kB pair
-        // per shard. That is the 550 requests; none of them were needed.
-        if (!(oppUuid in oppNames)) {
-          const nm = oppRosterBlock[oppUuid]?.name;
-          if (nm) oppNames[oppUuid] = nm;
-        }
-        if (!oppRecord[oppUuid]) oppRecord[oppUuid] = { w: 0, l: 0, d: 0, games: [] };
-        if (res === 'W') oppRecord[oppUuid].w++;
-        else if (res === 'L') oppRecord[oppUuid].l++;
-        else oppRecord[oppUuid].d++;
-        oppRecord[oppUuid].games.push({ gid, sid, g });
+  // PASS 2 — resolve the DISTINCT unplaced ids, once each. resolveToFullUuid is
+  // memoised and its shard maps are cached, so the cost is the shards a career
+  // touches, not the number of appearances in it.
+  const placed = new Map();
+  const toPlace = [...unplaced];
+  for (let i = 0; i < toPlace.length; i += 8) {
+    await Promise.all(toPlace.slice(i, i + 8).map(async pid => {
+      const full = await resolveToFullUuid(pid);
+      if (full) placed.set(String(pid), full);
+    }));
+    if (container) container.innerHTML = '<div style="font-size:0.8rem;color:var(--text3);padding:8px 0">Matching opponents… ' +
+      Math.min(i + 8, toPlace.length) + ' of ' + toPlace.length + ' ids</div>';
+  }
+
+  // PASS 3 — finish each game with the full picture, then tally.
+  for (const rec of pending) {
+    const { sid, gid, g, res, otherTid } = rec;
+    for (const m of rec.miss) {
+      const r = placed.get(String(m.pid));
+      if (!r) { skippedIds++; continue; }
+      const rk = t13(r);
+      // A team-mate under a second id is a team-mate, not an opponent. The box
+      // score already names the side, so that branch needs no sheet to agree.
+      if (!m.box && rec.myKeys.some(uu => t13(uu) === rk)) continue;
+      // ⚠️ KEY IT THE WAY THE SHEET KEYS IT. oppRecord and the name lookup are
+      // both keyed by the roster key (trunc13); pushing the full uuid the
+      // resolver returns would tally the SAME opponent twice, once per route,
+      // and leave the second copy nameless. The pre-v2.07 code compared a full
+      // uuid against a Set of trunc13 keys, which is never true — that is why
+      // the g.p[] fold path never fired at all.
+      const hitKey = rec.oppKeys.find(uu => t13(uu) === rk);
+      if (hitKey) { rec.uuids.push(hitKey); foldedIds++; continue; }
+      if (m.box) { rec.uuids.push(r); foldedIds++; continue; }   // box score names the side; no sheet entry to key on
+      droppedOffSheet++;
+    }
+
+    const oppRosterBlock = (S.teamStats[sid]||{})[otherTid]?.roster || {};
+    for (const oppUuid of rec.uuids) {
+      if (!oppUuid || oppUuid === uuid) continue;
+      // The name is in the roster block this loop already read. Fetching a
+      // player file per opponent for it cost one request each, and every miss
+      // then pulled that shard's whole index and alias file — a 220 kB pair
+      // per shard. That is the 550 requests; none of them were needed.
+      if (!(oppUuid in oppNames)) {
+        const nm = oppRosterBlock[oppUuid]?.name;
+        if (nm) oppNames[oppUuid] = nm;
       }
+      if (!oppRecord[oppUuid]) oppRecord[oppUuid] = { w: 0, l: 0, d: 0, games: [] };
+      if (res === 'W') oppRecord[oppUuid].w++;
+      else if (res === 'L') oppRecord[oppUuid].l++;
+      else oppRecord[oppUuid].d++;
+      oppRecord[oppUuid].games.push({ gid, sid, g });
     }
   }
 
@@ -8493,6 +8833,14 @@ async function buildOppStats(uuid, btn) {
     </select>
     <div id="${searchDetailId}" class="opp-game-detail hidden" style="margin-top:4px"></div>
   </div>`;
+
+  // What this walk could not do is said out loud. A shortfall nobody can see is
+  // the fault both halves of v2.07 were written to end.
+  const oppNotes = [];
+  if (foldedIds) oppNotes.push(`${foldedIds} appearance${foldedIds===1?'':'s'} matched through a second PlayHQ id`);
+  if (skippedIds) oppNotes.push(`${skippedIds} game-side id${skippedIds===1?'':'s'} no index or alias could place`);
+  if (droppedOffSheet) oppNotes.push(`${droppedOffSheet} resolved to a player on neither team sheet`);
+  if (oppNotes.length) h += `<div style="font-size:0.68rem;color:var(--text3);margin-top:10px;border-top:0.5px solid var(--border);padding-top:8px">${esc(oppNotes.join(' \u00b7 '))}.</div>`;
 
   container.innerHTML = h;
   if(btn){btn.textContent = 'Refresh \u2197'; btn.disabled = false;}
