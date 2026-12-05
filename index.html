@@ -141,7 +141,30 @@ button{cursor:pointer;border:none;background:none;color:inherit;font:inherit}
    column lines up down the whole list. Only the period header is offset — wider
    by 8px each side with an accent edge — so the combined line reads as the
    container rather than as another team. */
+/* ── SEASON-LIST INDENT (v2.15) ───────────────────────────────────────────
+   A season PERIOD holding several teams renders an .sp-hdr summary followed by
+   one .sc.sp-mem per team. A season holding ONE team renders a bare .sc with the
+   season name prefixed into its own title.
+
+   ⚠ BEFORE v2.15 BOTH SAT AT THE SAME INDENT, so every standalone season below a
+   multi-team period read as another team inside it — Spring 2026, Winter 2026,
+   Autumn 2026 and Summer 2025/26 all appeared to belong to Summer 2026/27.
+
+   ⚠ THE INDENT IS PADDING ON .sc-info, NOT A MARGIN ON .sc. .sc-info is flex:1
+   against a flex:7 stats block, so padding moves the text inside its own cell and
+   the seven stat columns stay aligned with the period header's. A margin on .sc
+   would shift the whole row and throw every column out — which is the one thing
+   this must not do. */
 .sp-mem{margin-left:0}
+/* ⚠ MARGIN ON THE INNER WRAPPER, NOT PADDING ON .sc-info. .sc-info is a flex:1
+   item with default content-box sizing, so padding-left ADDS to its outer width
+   and shoves the flex:7 stats block right — measured at 19px out of line with the
+   standalone rows. A margin on the child sits inside the content box and cannot
+   change the item's width, so every stat column stays put. */
+.sp-mem .sc-info > div{margin-left:22px}
+/* The 3px left border is already on every .sc-hdr, transparent — colouring it
+   costs no width, so grouped rows gain a spine without moving anything. */
+.sp-mem .sc-hdr{border-left-color:var(--border)}
 .sp-mem+.sp-mem{margin-top:4px}
 .sc-hdr{border-left:3px solid transparent;padding:0;cursor:pointer;display:flex;align-items:center;gap:0;transition:background 0.1s;user-select:none;background:var(--elevated)}
 .sc-hdr:hover,.sc-hdr.open{background:#333}
@@ -1055,7 +1078,7 @@ button{cursor:pointer;border:none;background:none;color:inherit;font:inherit}
     <div class="rail-hd">
       <div class="rail-logo">StatTrack<sup>BV</sup></div>
       <span class="help-dot" onclick="openHelp()" title="What the numbers mean">?</span>
-      <span class="rail-ver">v2.14</span>
+      <span class="rail-ver">v2.15</span>
     </div>
     <div class="stabs">
       <button class="stab on" data-tab="players">Players</button>
