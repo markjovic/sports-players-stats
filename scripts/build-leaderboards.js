@@ -605,6 +605,11 @@ function pushSeason(players, player, sid, uuid) {
   }
 }
 
+// Season -> player uuids, filled from the player files in pass 1 below. This is
+// the authoritative membership: a player belongs to a season if their own file
+// says so. See the note at the fill site.
+const sidToUuids = new Map();
+
 // ─── PASS 1: all-time ────────────────────────────────────────────────────────
 
 console.log('\n── Pass 1: all-time leaderboard ────────────────────────────');
@@ -621,6 +626,29 @@ for (const prefix of prefixDirs) {
     let player;
     try { player = readJson(path.join(prefixDir, fname)); } catch { skipped++; continue; }
     pushAllTime(allTime, player, uuid);
+    /* ⚠️ 2026-12-05 — SEASON MEMBERSHIP IS COLLECTED HERE, FROM THE PLAYER FILE.
+       It used to come from players/indexes/{shard}.json `entry.history`, and the
+       comment above that loop claimed the index was the "same source of truth as
+       team-stats (both derived from player.seasons[].regs[])". IT IS NOT. The
+       index is a separate artifact maintained only by nightly-crawl.js, and only
+       inside `if (!hasReg)` — the branch that fires when the NIGHTLY itself
+       creates a registration. fetch-profile-stats.js writes registrations into
+       player files and never writes `history`, and rebuild-player-index.js is
+       workflow_dispatch-only with no schedule and no caller.
+
+       Measured on season 5e26f10f (Kilsyth, Summer 2026/27) on 2026-12-05:
+       6,735 players on team sheets, 1,253 on the leaderboard — 5,482 missing,
+       81.4%. Whole teams at zero. The player files were correct the whole time;
+       only the index was blind, and nothing reported a discrepancy.
+
+       Pass 1 already opens every player file, so this costs nothing and removes
+       the second source of truth entirely. */
+    for (const season of (player.seasons || [])) {
+      if (!season || !season.sid) continue;
+      if (!(season.regs || []).some(r => r && r.tid)) continue;
+      if (!sidToUuids.has(season.sid)) sidToUuids.set(season.sid, []);
+      sidToUuids.get(season.sid).push(uuid);
+    }
     playerCount++;
     if (playerCount % 50000 === 0) console.log(`  ${playerCount} players scanned...`);
   }
@@ -675,20 +703,29 @@ console.log('\n── Pass 2: per-season leaderboards ────────�
 // Build sid→[uuid] map from player index history — covers ALL 2,792 seasons
 // regardless of whether team-stats files are populated. Same source of truth
 // as team-stats (both derived from player.seasons[].regs[]) but authoritative.
-const indexDir   = path.join(ROOT, 'players', 'indexes');
-const sidToUuids = new Map();
-console.log('  Building season→player map from index shards...');
-for (const fname of fs.readdirSync(indexDir).filter(f => f.endsWith('.json')).sort()) {
-  let shard;
-  try { shard = readJson(path.join(indexDir, fname)); } catch { continue; }
-  for (const [uuid, entry] of Object.entries(shard)) {
-    for (const sid of Object.keys(entry.history || {})) {
-      if (!sidToUuids.has(sid)) sidToUuids.set(sid, []);
-      sidToUuids.get(sid).push(uuid);
-    }
+// ⚠️ THE INDEX IS NO LONGER THE SOURCE OF MEMBERSHIP — it is read only to REPORT
+// how far behind it is, because several other builds still trust it
+// (build-player-games, build-search-index, build-club-movement). A large gap here
+// means those are missing the same players this build used to miss.
+const indexDir = path.join(ROOT, 'players', 'indexes');
+let idxPairs = 0;
+try {
+  for (const fname of fs.readdirSync(indexDir).filter(f => f.endsWith('.json')).sort()) {
+    let shard;
+    try { shard = readJson(path.join(indexDir, fname)); } catch { continue; }
+    for (const entry of Object.values(shard)) idxPairs += Object.keys(entry.history || {}).length;
   }
+} catch (e) { console.log(`  players/indexes unreadable (${e.code || e.message}) — membership comes from the player files regardless`); }
+let filePairs = 0;
+for (const list of sidToUuids.values()) filePairs += list.length;
+console.log(`  ${sidToUuids.size} seasons found across the PLAYER FILES (${filePairs.toLocaleString()} player-season pairs)`);
+console.log(`  players/indexes history holds ${idxPairs.toLocaleString()} pairs`);
+if (idxPairs && filePairs > idxPairs) {
+  const miss = filePairs - idxPairs;
+  console.log(`  ⚠ players/indexes is BEHIND by ${miss.toLocaleString()} player-season pair(s) (${(100 * miss / filePairs).toFixed(1)}%).`);
+  console.log('    This build is unaffected — it reads the player files. Other builds that still');
+  console.log('    read entry.history are missing those players. Dispatch Rebuild Player Index (apply).');
 }
-console.log(`  ${sidToUuids.size} seasons found across index shards`);
 
 const seasonIds = [...(targetSids || new Set(Object.keys(readJson(path.join(ROOT, 'data', 'sports-index.json')).seasons)))];
 console.log(`  ${seasonIds.length} season files to process`);
