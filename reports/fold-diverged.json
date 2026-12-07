@@ -1,70 +1,25 @@
 {
   "advisory": "ADVISORY ONLY. This file is a single path overwritten by EVERY fold run, including a 1-player one, so it is not a durable record. Do not build any repair, check or audit on it — reconstruct from the player data instead (spectatorIds[] is the source of truth). See claude_context.md trap T6.",
-  "generatedAt": "2026-12-06T01:35:42.306Z",
+  "generatedAt": "2026-12-07T00:49:55.942Z",
   "dryRun": false,
-  "filesScanned": 443731,
-  "folded": 10,
-  "promotes": 10,
+  "filesScanned": 443753,
+  "folded": 1,
+  "promotes": 1,
   "merges": 0,
   "statsRefetchQueued": 0,
   "refetchShards": [],
   "stubWouldHaveWonUnderOldComparator": 0,
   "apiWouldHaveWonUnderOldComparator": 0,
   "keeperChangedTotal": 0,
-  "indexShardsTouched": 19,
-  "aliasEntriesScanned": 525013,
-  "aliasValuesRepointed": 25,
-  "aliasShardsTouched": 24,
+  "indexShardsTouched": 2,
+  "aliasEntriesScanned": 525035,
+  "aliasValuesRepointed": 0,
+  "aliasShardsTouched": 0,
   "entries": [
     {
-      "apiId": "4592cda5-19b5-4e33-9767-ca802174392f",
+      "apiId": "678ce240-7ad9-4f06-b30c-8fd0309b7945",
       "action": "promote",
-      "oldKey": "1bb247a0-61b5-4861-b188-ec9cfa106076"
-    },
-    {
-      "apiId": "10300607-ac8b-41f0-83d6-77530edbd876",
-      "action": "promote",
-      "oldKey": "5668b54d-e737-44a9-9f1d-be10b1b787ac"
-    },
-    {
-      "apiId": "d719f7c3-f213-4f26-acb5-4240030cccfd",
-      "action": "promote",
-      "oldKey": "58f844a9-7402-4a99-bb0a-7a5ec12194dd"
-    },
-    {
-      "apiId": "566480a8-1385-4d13-8134-eaf9d25521e6",
-      "action": "promote",
-      "oldKey": "613a9570-dca9-4a7d-8458-3aa2ed0d158d"
-    },
-    {
-      "apiId": "3a663b31-63d3-449c-a2a9-2fd9e5e5d4b1",
-      "action": "promote",
-      "oldKey": "6b7825ad-80d7-4f91-a4e6-d24c12dac482"
-    },
-    {
-      "apiId": "dd4213b6-b394-483d-bfb9-ce2b00c95b9d",
-      "action": "promote",
-      "oldKey": "97779209-9f44-4c20-8dbb-607b4458118a"
-    },
-    {
-      "apiId": "62e73aa9-8ac4-487d-a124-584d4051ac97",
-      "action": "promote",
-      "oldKey": "9da4689b-6560-4905-b0ce-05c7456cfd1f"
-    },
-    {
-      "apiId": "d079c37b-44d8-4f9a-9dd3-10ad6d3a9b63",
-      "action": "promote",
-      "oldKey": "a4b234ed-98bf-407e-977e-e8c8e1ddb79d"
-    },
-    {
-      "apiId": "ba35eb33-f9e6-49da-bb98-005f83cf15ed",
-      "action": "promote",
-      "oldKey": "d85318c3-e65e-4501-bd4f-3de6c575b5c2"
-    },
-    {
-      "apiId": "d934b79e-6f93-4ec1-b5b9-9918a9dcf80c",
-      "action": "promote",
-      "oldKey": "eef2ba21-3c09-40b2-9da5-ada6af16aa25"
+      "oldKey": "fc6c235b-4734-49f3-8de9-f972bb51213e"
     }
   ]
 }
