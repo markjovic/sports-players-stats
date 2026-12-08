@@ -1,8 +1,8 @@
 {
   "advisory": "ADVISORY ONLY. This file is a single path overwritten by EVERY fold run, including a 1-player one, so it is not a durable record. Do not build any repair, check or audit on it — reconstruct from the player data instead (spectatorIds[] is the source of truth). See claude_context.md trap T6.",
-  "generatedAt": "2026-12-07T00:49:55.942Z",
+  "generatedAt": "2026-12-08T06:44:51.607Z",
   "dryRun": false,
-  "filesScanned": 443753,
+  "filesScanned": 443786,
   "folded": 1,
   "promotes": 1,
   "merges": 0,
@@ -12,14 +12,14 @@
   "apiWouldHaveWonUnderOldComparator": 0,
   "keeperChangedTotal": 0,
   "indexShardsTouched": 2,
-  "aliasEntriesScanned": 525035,
-  "aliasValuesRepointed": 0,
-  "aliasShardsTouched": 0,
+  "aliasEntriesScanned": 525068,
+  "aliasValuesRepointed": 2,
+  "aliasShardsTouched": 2,
   "entries": [
     {
-      "apiId": "678ce240-7ad9-4f06-b30c-8fd0309b7945",
+      "apiId": "98930ba7-63b4-4825-ba86-df7af7fd2b5b",
       "action": "promote",
-      "oldKey": "fc6c235b-4734-49f3-8de9-f972bb51213e"
+      "oldKey": "efdf5bdc-2dd4-4997-85eb-ec8b708e8c95"
     }
   ]
 }
