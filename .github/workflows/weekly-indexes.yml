@@ -151,6 +151,36 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # ⚠ filter: blob:none — this is what lets gitCommitPush finish.
+          # `actions/checkout` sets remote.origin.promisor=true and
+          # partialclonefilter=blob:none, so EVERY LATER `git fetch origin main`
+          # inherits the filter — including the one inside gitCommitPush. The
+          # initial working tree is still materialised in full, so this costs
+          # nothing at checkout; what it removes is the historical blob transfer
+          # on that fetch.
+          #
+          # Measured 2026-12-08, discover-fixtures run #67: sweep succeeded in
+          # 5h 11m and emitted the changeset; the commit job staged 89 files and
+          # then `git fetch origin main` was killed at the 10-minute timeout three
+          # times in a row, on both the first attempt and the re-run. `main` was
+          # 589 commits ahead of the last fixture commit that landed, on a repo
+          # GitHub reports as 20.9 GB — not the 6 GB every doc still records.
+          # Commit volume: 10 on 6 Dec, 337 on 7 Dec, 253 on 8 Dec.
+          #
+          # publish-final-game.yml has carried this filter since 2026-11-23 and is
+          # the one workflow that commits against this repo reliably. Copying it.
+          #
+          # ⚠ NOT sparse-checkout. §8 of discover-fixtures-performance.md warns a
+          # sparse pattern that misses a season file makes flushGameFiles start
+          # from `{ games: {} }` and write a file holding only the swept games,
+          # invisible to the shrink guard. blob:none omits no PATH — the tree is
+          # complete, blobs arrive on demand — so that failure mode does not apply.
+          #
+          # ⚠ UNTESTED AT THIS SCALE: `git merge -X ours FETCH_HEAD` will lazily
+          # fetch blobs for files changed on the remote side. Bounded by files
+          # touched, not by history, but if the stall moves it will be named as a
+          # merge rather than a fetch.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Configure git
         run: |
@@ -184,6 +214,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # filter: blob:none — promisor remote, so gitCommitPush's `git fetch
+          # origin main` is filtered too. See the note on the first data-write
+          # job in this file.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Configure git
         run: |
@@ -216,6 +250,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # filter: blob:none — promisor remote, so gitCommitPush's `git fetch
+          # origin main` is filtered too. See the note on the first data-write
+          # job in this file.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       # NO actions/setup-node — repo-wide rule. Neither of these scripts fetches
       # PlayHQ so it was harmless here, but it is one edit away from causing the
@@ -253,6 +291,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # filter: blob:none — promisor remote, so gitCommitPush's `git fetch
+          # origin main` is filtered too. See the note on the first data-write
+          # job in this file.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       # NO actions/setup-node — repo-wide rule.
       - name: Configure git
@@ -309,6 +351,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          # filter: blob:none — promisor remote, so gitCommitPush's `git fetch
+          # origin main` is filtered too. See the note on the first data-write
+          # job in this file.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       # NO actions/setup-node — repo-wide rule. This script never fetches PlayHQ,
       # but the rule is per-job and one edit away from mattering.
@@ -361,6 +407,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          # filter: blob:none — promisor remote, so gitCommitPush's `git fetch
+          # origin main` is filtered too. See the note on the first data-write
+          # job in this file.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       # ⚠️ NO actions/setup-node. This job DOES fetch api.playhq.com — the rule it
       # would break is the one that matters most here, not a formality.
@@ -419,6 +469,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          # filter: blob:none — promisor remote, so gitCommitPush's `git fetch
+          # origin main` is filtered too. See the note on the first data-write
+          # job in this file.
+          filter: blob:none
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Configure git
         run: |
