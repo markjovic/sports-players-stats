@@ -1,0 +1,147 @@
+# .github/workflows/deploy-pages-watchdog.yml
+name: Deploy Pages Watchdog
+
+# ── WHY THIS EXISTS ──────────────────────────────────────────────────────────
+# Built 2026-12-15 after a game's results sat in main for 18 hours without
+# reaching the site.
+#
+# The pipeline is SUPPOSED to end in a deploy, and usually does:
+#
+#   Publish Final Game -> Fetch Profile Stats (Matrix) -> (status=stuck)
+#     -> post-drain-chain.yml -> team-stats -> fold-diverged -> Deploy Pages
+#
+# Measured over 100 deploys (2026-11-19 -> 2026-12-14), 47 fired automatically:
+# 41 from "Fold diverged players", 4 from "Weekly Indexes", 1 each from
+# "Build Single-Game Records" and "Post-Drain Chain". So in practice ONE
+# workflow carries 87% of the site's freshness.
+#
+# ⚠ THE CHAIN CAN DIE SILENTLY AT EVERY LINK. The matrix only fans out when
+#   `summary-and-retrigger` reaches status=stuck or max_runs, and that job is
+#   gated `if: ${{ !cancelled() }}`. A cancelled matrix run therefore ends the
+#   chain with its data ALREADY COMMITTED to main and nothing downstream fired —
+#   no team-stats, no builds, no deploy, and no failure to notice.
+#
+#   Proven on 2026-12-11: Publish Final Game #12 at 18:30, matrix #1542-#1546
+#   with #1543 CANCELLED at 20:07, then silence. The result only appeared after
+#   Fold diverged players happened to run at 12:25 the next day — 18.2 hours.
+#   Every other publish in that window reached the site in 0.7-1.8 hours.
+#
+# This workflow is the FLOOR under that case, not a replacement for it. It does
+# not know or care which link broke: it asks one question — has main moved since
+# the last successful deploy? — and if so, dispatches one.
+#
+# ⚠ IT IS DELIBERATELY NOT A SCHEDULED DEPLOY. deploy-pages.yml's header records
+#   why the design is workflow_run rather than cron: "no separate cron that could
+#   fire mid-pipeline". This fires only when main is BOTH ahead of the last
+#   deploy AND quiet, so it cannot publish a half-written pipeline.
+
+on:
+  schedule:
+    # Every three hours at :23. Off the hour on purpose — the hour and half hour
+    # are where every other schedule lands, and a watchdog that queues behind the
+    # traffic it is watching is no watchdog. Three hours bounds staleness at
+    # roughly double the normal 0.7-1.8h chain time without adding deploy load:
+    # when nothing has changed this run makes three API calls and exits.
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+
+# Read the Actions API, dispatch a workflow. No contents: write anywhere.
+permissions:
+  contents: read
+  actions: write
+
+# Never two watchdogs at once. cancel-in-progress is FALSE: this job is seconds
+# long and cancelling it mid-decision could drop a dispatch it had resolved to
+# make, which is the exact failure it exists to prevent.
+concurrency:
+  group: deploy-pages-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy if main has moved and the pipeline is quiet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO:  ${{ github.repository }}
+          # Minutes main must be QUIET before a deploy is dispatched. A commit
+          # inside this window means a pipeline is probably still writing, and
+          # its own chain should get the chance to deploy first. 25 is longer
+          # than any single builder's commit cadence (build-player-games commits
+          # every 8 prefix dirs; build-leaderboards every 100 season files).
+          QUIET_MINUTES: '25'
+          # Minutes main must be AHEAD of the last successful deploy before this
+          # is considered stale at all. Below this, the normal chain is still
+          # well within its measured 0.7-1.8h and deserves to finish.
+          STALE_MINUTES: '150'
+        run: |
+          set -euo pipefail
+
+          # ── 1. Is a deploy already running or queued? ──────────────────────
+          # Dispatching into one would be cancelled by the pages concurrency
+          # group anyway, and would add to the cancelled-deploy noise.
+          busy=0
+          for st in in_progress queued waiting; do
+            n=$(gh api "repos/$GH_REPO/actions/workflows/deploy-pages.yml/runs?status=$st&per_page=1" \
+                  --jq '.total_count')
+            busy=$(( busy + n ))
+          done
+          if [ "$busy" -gt 0 ]; then
+            echo "A Deploy Pages run is already in flight ($busy). Nothing to do."
+            exit 0
+          fi
+
+          # ── 2. When did the last SUCCESSFUL deploy start? ──────────────────
+          # A skipped or failed deploy does not count as published — those are
+          # precisely the cases this watchdog is covering.
+          last=$(gh api "repos/$GH_REPO/actions/workflows/deploy-pages.yml/runs?status=success&per_page=1" \
+                   --jq '.workflow_runs[0].created_at // ""')
+          if [ -z "$last" ]; then
+            echo "::warning::No successful Deploy Pages run found in the API window — refusing to guess."
+            exit 0
+          fi
+
+          # ── 3. When did main last change? ─────────────────────────────────
+          head_at=$(gh api "repos/$GH_REPO/commits/main" --jq '.commit.committer.date')
+          head_sha=$(gh api "repos/$GH_REPO/commits/main" --jq '.sha')
+
+          last_s=$(date -u -d "$last" +%s)
+          head_s=$(date -u -d "$head_at" +%s)
+          now_s=$(date -u +%s)
+
+          ahead_min=$(( (head_s - last_s) / 60 ))
+          quiet_min=$(( (now_s  - head_s) / 60 ))
+
+          echo "last successful deploy : $last"
+          echo "main head              : ${head_sha:0:7}  $head_at"
+          echo "main is ahead of deploy: ${ahead_min} min   (threshold ${STALE_MINUTES})"
+          echo "main has been quiet for: ${quiet_min} min   (threshold ${QUIET_MINUTES})"
+
+          # ── 4. Decide ─────────────────────────────────────────────────────
+          if [ "$ahead_min" -le 0 ]; then
+            echo "Nothing committed since the last deploy. Nothing to do."
+            exit 0
+          fi
+          if [ "$ahead_min" -lt "$STALE_MINUTES" ]; then
+            echo "Only ${ahead_min} min of unpublished work — the normal chain is still in its window."
+            exit 0
+          fi
+          if [ "$quiet_min" -lt "$QUIET_MINUTES" ]; then
+            echo "main changed ${quiet_min} min ago — a pipeline is likely still writing. Leaving it."
+            exit 0
+          fi
+
+          # ── 5. Dispatch, and FAIL LOUDLY if the dispatch itself fails ─────
+          # A chain-critical network call is never fire-and-forget here: the
+          # matrix learned that on 2026-07-27 when a dispatch returned HTTP 500
+          # and the chain stopped without anything going red.
+          echo "::warning::Site is ${ahead_min} min behind main and the pipeline is quiet — the chain did not deploy. Dispatching Deploy Pages."
+          if ! out=$(gh workflow run deploy-pages.yml --repo "$GH_REPO" 2>&1); then
+            echo "::error::Watchdog could not dispatch Deploy Pages: $out"
+            exit 1
+          fi
+          echo "Deploy Pages dispatched."
+          echo "⚠ This firing means a pipeline chain broke. Worth finding out which:"
+          echo "   a CANCELLED Fetch Profile Stats (Matrix) run is the known cause."

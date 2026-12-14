@@ -24,13 +24,35 @@ name: Deploy Pages
 #
 # workflow_run matches each workflow's `name:` field (NOT its filename). The four
 # names below were confirmed against the Actions run list on 2026-07-19.
+#
+# ⚠ 2026-12-15 — "Build Leaderboards (Full)" WAS DEAD. build-leaderboards.yml was
+#   renamed to "Build Leaderboards" between 2026-12-08 and 2026-12-12 (deploy #507
+#   was preceded by a run carrying the old name, #518 by one carrying the new), and
+#   this list was not updated. A workflow_run trigger naming a workflow that does
+#   not exist fails silently — there is no warning, the deploy simply never fires.
+#   Re-check this list whenever a workflow here is renamed.
+#
+# ⚠ "Post-Drain Chain" and "Refresh Boards" are DELIBERATELY NOT listed. Both run
+#   the builders as their own jobs and dispatch Deploy Pages explicitly as their
+#   last step (see the header of refresh-boards.yml). Adding them here would fire
+#   a SECOND deploy that cancel-in-progress then cancels, adding to the cancelled
+#   -deploy noise rather than covering anything.
+#
+# ⚠ THIS LIST CANNOT COVER A BROKEN CHAIN. The matrix only fans out to the
+#   post-drain chain when summary-and-retrigger reaches status=stuck or max_runs,
+#   and that job is gated `if: ${{ !cancelled() }}` — so a CANCELLED matrix run
+#   ends the chain silently with its data already committed to main and nothing
+#   downstream fired. Measured 2026-12-11: Publish Final Game #12 at 18:30, matrix
+#   runs #1542-#1546 with #1543 cancelled at 20:07, then nothing until Fold
+#   diverged happened to run 18 hours later. deploy-pages-watchdog.yml is the
+#   floor under that case; it is not a substitute for fixing the chain.
 
 on:
   workflow_dispatch:
   workflow_run:
     workflows:
       - "Weekly Indexes"                              # weekly-indexes.yml
-      - "Build Leaderboards (Full)"                   # build-leaderboards.yml
+      - "Build Leaderboards"                          # build-leaderboards.yml
       - "Build Search Index"                          # build-search-index.yml
       - "Build Single-Game Records"                   # build-records.yml
       - "Fold diverged players (api-canonical maintenance)"  # fold-diverged-players.yml
