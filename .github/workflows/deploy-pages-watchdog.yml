@@ -103,9 +103,52 @@ jobs:
             exit 0
           fi
 
-          # ── 3. When did main last change? ─────────────────────────────────
+          # ── 3. Has anything SERVED changed since that deploy? ─────────────
+          # ⚠ 2026-12-15 — THE FIRST CUT OF THIS WORKFLOW COUNTED EVERY COMMIT.
+          #   It reported main 664 minutes ahead and was about to dispatch a
+          #   deploy, when the only commit was an upload of two files to
+          #   .github/workflows/ — and deploy-pages.yml's FIRST strip step is
+          #   `rm -rf .git .github scripts reports explore-results roster-results`.
+          #   Nothing served had changed; the site was current. A watchdog that
+          #   deploys on its own installation is worse than none.
+          #
+          # The served set is taken from deploy-pages.yml's strip step, which
+          # derived it 2026-08-06 by grepping the deployed app for every
+          # BASE-relative fetch path. KEEP THESE TWO LISTS IN STEP.
+          SERVED_RE='^(players|games|team-stats|leaderboard|search|venue-lookup|date-venue-index|records|data)/|^[^/]+\.json$'
+
+          base_sha=$(gh api "repos/$GH_REPO/actions/workflows/deploy-pages.yml/runs?status=success&per_page=1" \
+                       --jq '.workflow_runs[0].head_sha // ""')
           head_at=$(gh api "repos/$GH_REPO/commits/main" --jq '.commit.committer.date')
           head_sha=$(gh api "repos/$GH_REPO/commits/main" --jq '.sha')
+
+          served_changed=unknown
+          if [ -n "$base_sha" ]; then
+            # compare caps .files at 300. A truncated list means a large change,
+            # which is a data change by definition — so ahead_by > 0 with an empty
+            # or capped file list is treated as SERVED, never as "nothing to do".
+            if cmp_json=$(gh api "repos/$GH_REPO/compare/${base_sha}...main" 2>/dev/null); then
+              n_files=$(printf '%s' "$cmp_json" | jq '.files | length')
+              ahead_by=$(printf '%s' "$cmp_json" | jq '.ahead_by')
+              hits=$(printf '%s' "$cmp_json" | jq -r '.files[].filename' | grep -Ec "$SERVED_RE" || true)
+              echo "commits ahead          : ${ahead_by}   files in compare: ${n_files}   served: ${hits}"
+              if [ "$hits" -gt 0 ]; then
+                served_changed=yes
+              elif [ "$n_files" -ge 300 ]; then
+                echo "  compare file list is capped at 300 — treating as a served change"
+                served_changed=yes
+              else
+                served_changed=no
+                printf '%s' "$cmp_json" | jq -r '.files[].filename' | head -20 | sed 's/^/    changed: /'
+              fi
+            else
+              echo "::warning::compare ${base_sha:0:7}...main failed — cannot tell what changed, assuming served"
+              served_changed=yes
+            fi
+          else
+            echo "::warning::last successful deploy has no head_sha — assuming served"
+            served_changed=yes
+          fi
 
           last_s=$(date -u -d "$last" +%s)
           head_s=$(date -u -d "$head_at" +%s)
@@ -122,6 +165,12 @@ jobs:
           # ── 4. Decide ─────────────────────────────────────────────────────
           if [ "$ahead_min" -le 0 ]; then
             echo "Nothing committed since the last deploy. Nothing to do."
+            exit 0
+          fi
+          if [ "$served_changed" = "no" ]; then
+            echo "Commits exist, but none touch a path the artifact serves"
+            echo "(.github/, scripts/, reports/ and the markdown are stripped before upload)."
+            echo "The site is current. Nothing to do."
             exit 0
           fi
           if [ "$ahead_min" -lt "$STALE_MINUTES" ]; then
